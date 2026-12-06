@@ -7,19 +7,24 @@
 # pipeline's Slack alert channel (TheHub #60852). A missing or unreadable file
 # is "could not check" (exit 2), never a pass.
 #
-# STARTS EMPTY ON PURPOSE. As of 2026-10-20 InternetDB shows 7547 open
+# Started empty on purpose. From 2026-10-20 InternetDB showed 7547 open
 # (TR-069 / CWMP - almost certainly the ISP gateway's remote-management port;
-# see references/external-exposure.md). Whether to accept it is Todd's call
-# and has not been made, so until it is, the job stays red on 7547. To accept
-# it, replace the empty list with:
+# see references/external-exposure.md), later also 4567, and accepting them was
+# Todd's call. Until it was made, the job stayed red on them.
 #
-#   allowed_ports:
-#     - port: 7547
-#       reason: TR-069 ISP gateway management; cannot be closed on the ISP router
+# 2026-12-06 (TheHub #61410, operator decision): 7547 and 4567 accepted as the
+# ISP gateway's management ports, so the job goes red only on a port that is NOT
+# known. This format has no expiry field (Read-ExposureAllowlist ignores every key
+# but `port`), so the 90-day review date is in each reason and is not enforced:
+# revisit both by 2027-03-06, or when the network work resumes (paused 2026-12-05).
 #
 # Format (deliberately small - no YAML module is assumed): one key,
 # `allowed_ports`, as `[]`, an inline list `[443, 8443]`, or a block list of
 # `- port: N` (optionally with `reason:`) or `- N` items. Anything else is
 # rejected rather than guessed at. Give every entry a reason.
 
-allowed_ports: []
+allowed_ports:
+  - port: 7547
+    reason: TR-069. ISP gateway management, known; revisit with the network work (paused 2026-12-05). Review by 2027-03-06.
+  - port: 4567
+    reason: ISP gateway management, known; revisit with the network work (paused 2026-12-05). Review by 2027-03-06.
