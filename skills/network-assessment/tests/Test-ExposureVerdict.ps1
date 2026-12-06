@@ -40,7 +40,11 @@ try {
 
     $shipped = Join-Path $PSScriptRoot '../config/exposure-allowlist.yml'
     $a = Read-ExposureAllowlist -Path $shipped
-    Check -Name "shipped allowlist parses, and is empty (7547 undecided)" -Test { $a.Count -eq 0 } -Shown "$($a -join ',')"
+    # TheHub #61410 (operator decision 2026-12-06): the ISP gateway's two
+    # management ports, each with a reason. Any other port still fails.
+    Check -Name "shipped allowlist parses to exactly 7547,4567 (ISP gateway)" -Test { ($a -join ',') -eq '7547,4567' } -Shown "$($a -join ',')"
+    $reasons = @(Get-Content -LiteralPath $shipped | Where-Object { $_ -match '^\s+reason\s*:\s*\S' })
+    Check -Name "...and every shipped entry has a reason" -Test { $reasons.Count -eq $a.Count } -Shown "$($reasons.Count) reasons"
 
     $a = Read-ExposureAllowlist -Path (Allow 'inline.yml' "allowed_ports: [443, 8443]  # two")
     Check -Name "inline list" -Test { ($a -join ',') -eq '443,8443' } -Shown "$($a -join ',')"
@@ -115,8 +119,8 @@ other_key: ignored
     }
 
     $mock.Db = [pscustomobject]@{ ports = @(7547); vulns = @(); cpes = @(); hostnames = @(); tags = @() }
-    $r = Run
-    Check -Name "7547 visible, shipped (empty) allowlist: exit 1" -Test { $r.Code -eq 1 -and $r.Text -match 'FAIL: port\(s\) 7547' } -Shown "exit $($r.Code)"
+    $r = Run (Allow 'empty.yml' "allowed_ports: []")
+    Check -Name "7547 visible, empty allowlist: exit 1" -Test { $r.Code -eq 1 -and $r.Text -match 'FAIL: port\(s\) 7547' } -Shown "exit $($r.Code)"
     $j = Get-Content (Join-Path $r.Out 'external-exposure.json') -Raw | ConvertFrom-Json
     Check -Name "...and the json names it as unexpected" -Test { (@($j.unexpected_ports) -join ',') -eq '7547' } -Shown "$($j.unexpected_ports)"
     # TheHub #60987: what the weekly scan's WAN line makes of the file.
@@ -125,6 +129,14 @@ other_key: ignored
 
     $r = Run (Allow 'ok.yml' "allowed_ports:`n  - port: 7547`n    reason: test")
     Check -Name "7547 visible and allowlisted: exit 0" -Test { $r.Code -eq 0 -and $r.Text -match 'allowlisted: 7547' } -Shown "exit $($r.Code)"
+
+    # The shipped allowlist: today's two ports pass, a new port still fails.
+    $mock.Db = [pscustomobject]@{ ports = @(4567, 7547); vulns = @(); cpes = @(); hostnames = @(); tags = @() }
+    $r = Run
+    Check -Name "4567 and 7547 visible, shipped allowlist: exit 0" -Test { $r.Code -eq 0 } -Shown "exit $($r.Code)"
+    $mock.Db = [pscustomobject]@{ ports = @(4567, 7547, 8080); vulns = @(); cpes = @(); hostnames = @(); tags = @() }
+    $r = Run
+    Check -Name "...plus a new port 8080, shipped allowlist: exit 1 on 8080 only" -Test { $r.Code -eq 1 -and $r.Text -match 'FAIL: port\(s\) 8080 visible' } -Shown "exit $($r.Code)"
 
     $mock.Db = [pscustomobject]@{ ports = @(); vulns = @(); cpes = @(); hostnames = @(); tags = @() }
     $r = Run
