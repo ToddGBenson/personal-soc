@@ -22,7 +22,7 @@ Bands: 85+ Strong · 70–84 Good · 50–69 Fair · 25–49 Poor · <25 Critica
 - **Not re-assessed** — open in baseline, now absent or `untested`. This run did not look, so it is **not** resolved: it is carried into the current score at its baseline severity and listed separately. Mark a finding `untested` (rather than dropping it) when a run couldn't check it.
 - **New** — open now, not present in baseline.
 - **Severity changed** — same id, different severity.
-- **Host add/remove** — MAC-level diff of `inventory.csv` (a production SOC's NMAP change detection). New hosts are the highest-value alert — a device that shouldn't be there.
+- **Host add/remove** — MAC-level diff of `inventory.csv` (a production SOC's NMAP change detection). A host with no MAC (one on a routed zone) is compared by its address. New hosts are the highest-value alert — a device that shouldn't be there.
 
 Run it: `scripts/Compare-Assessment.ps1 -Baseline <prev-folder> -Current <this-folder>` → prints the diff + score delta and writes `change-summary.json`.
 
