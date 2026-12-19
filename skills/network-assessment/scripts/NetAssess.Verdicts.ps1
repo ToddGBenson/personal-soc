@@ -1033,3 +1033,96 @@ function Test-IpInCidr {
     if (-not $r -or -not $a) { return $false }
     return ($a.First -ge $r.First -and $a.Last -le $r.Last)
 }
+
+function Get-NmapUpHost {
+    <#
+    .SYNOPSIS
+        The addresses an `nmap -sn` run reported as up, from its output text.
+
+    .DESCRIPTION
+        `-sn` lists a host only when it answered, as
+        "Nmap scan report for <address>" or "... for <name> (<address>)".
+        With -v it also lists the ones that did not, ending "[host down]";
+        those are not returned. Each address is returned once.
+    #>
+    param([AllowNull()][AllowEmptyString()][string]$NmapText)
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($NmapText) {
+        foreach ($line in ($NmapText -split "`r?`n")) {
+            if ($line -match '^Nmap scan report for (?:.*\()?(\d{1,3}(?:\.\d{1,3}){3})\)?\s*$') {
+                if (-not $found.Contains($Matches[1])) { $found.Add($Matches[1]) }
+            }
+        }
+    }
+    return $found.ToArray()
+}
+
+function Get-DiscoveryInventory {
+    <#
+    .SYNOPSIS
+        The host list for inventory.csv: confirmed neighbour entries plus
+        every host nmap saw answer.
+
+    .DESCRIPTION
+        The inventory used to be the neighbour (ARP) table alone, which loses
+        two kinds of host:
+
+          * one on the local segment that answered the nmap sweep while its
+            neighbour entry was not in a confirmed state when the table was
+            read. Its MAC is still in the table, so it is taken from there;
+          * every host on a routed segment. A host behind a router never has
+            a neighbour entry here, so a routed zone always came out empty.
+            Those rows have no MAC and the state 'Answered'.
+
+        A neighbour entry that nothing confirmed this run (Stale, and nmap did
+        not see the host) is still left out: it is a host that did not answer.
+
+        -Neighbor takes objects with IPAddress, LinkLayerAddress and State
+        (what Get-NetNeighbor returns), in any state. -ExcludeIp is the
+        scanning host, which nmap reports as up and which has never been a
+        row in its own inventory.
+
+        Returns objects with IP, MAC, State and Source ('arp', 'nmap' or
+        'arp+nmap'), in address order.
+    #>
+    param(
+        [AllowNull()][string[]]$NmapUp = @(),
+        [AllowNull()][object[]]$Neighbor = @(),
+        [string]$ExcludeIp = ''
+    )
+    $confirmed = 'Reachable', 'Delay', 'Probe'
+    $up = @($NmapUp | Where-Object { $_ })
+
+    # One entry per address; a confirmed one wins over an unconfirmed one.
+    $byIp = @{}
+    foreach ($n in @($Neighbor | Where-Object { $_ -and $_.IPAddress })) {
+        $ip = [string]$n.IPAddress
+        if (-not $byIp.ContainsKey($ip) -or ($confirmed -contains [string]$n.State)) { $byIp[$ip] = $n }
+    }
+
+    $rows = @{}
+    foreach ($ip in $byIp.Keys) {
+        $n = $byIp[$ip]
+        if ($confirmed -contains [string]$n.State) {
+            $src = 'arp'; if ($up -contains $ip) { $src = 'arp+nmap' }
+            $rows[$ip] = [pscustomobject]@{ IP = $ip; MAC = [string]$n.LinkLayerAddress; State = [string]$n.State; Source = $src }
+        }
+    }
+    foreach ($ip in $up) {
+        if ($ip -eq $ExcludeIp -or $rows.ContainsKey($ip)) { continue }
+        $mac = ''; $state = 'Answered'
+        if ($byIp.ContainsKey($ip)) { $mac = [string]$byIp[$ip].LinkLayerAddress; $state = [string]$byIp[$ip].State }
+        $rows[$ip] = [pscustomobject]@{ IP = $ip; MAC = $mac; State = $state; Source = 'nmap' }
+    }
+    return @($rows.Values | Sort-Object { [version]$_.IP })
+}
+
+function Get-InventoryHostKey {
+    # What a row of inventory.csv is compared by between two runs: its MAC,
+    # upper case, or "ip:<address>" for a host on a routed segment, which has
+    # no MAC here. Without this every MAC-less host compared equal to every
+    # other one.
+    param($Row)
+    if ($Row.MAC) { return ([string]$Row.MAC).ToUpper() }
+    return "ip:$($Row.IP)"
+}

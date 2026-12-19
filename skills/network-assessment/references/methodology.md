@@ -39,7 +39,9 @@ Passive service discovery (catches hosts that ignore ping) — SSDP `M-SEARCH` t
 
 Cross-reference every MAC against the OUI table in `device-fingerprints.md`. Flag locally-administered (randomized) MACs — bit 0x02 of the first octet.
 
-**Output:** `inventory.csv` (host, MAC, vendor, state). Expect the count to exceed the ping-sweep count; mDNS/ARP routinely surface 20–30% more.
+**The inventory is a union, not the ARP table.** A row is a neighbour entry this run confirmed, or a host the `-sn` sweep saw answer. The second half matters twice: a local host whose neighbour entry has aged out by the time the table is read still counts (its MAC is taken from the aged-out entry), and a routed zone is no longer empty, because a host behind a router never gets a neighbour entry on the scanning machine. Those rows have no MAC and the state `Answered`. `Get-DiscoveryInventory` in `NetAssess.Verdicts.ps1` holds the rule; `tests/Test-DiscoveryInventory.ps1` pins it.
+
+**Output:** `inventory.csv` (host, MAC, vendor, state, SSDP, source: `arp`, `nmap` or `arp+nmap`). Expect the count to exceed the ping-sweep count; mDNS/ARP routinely surface 20–30% more.
 
 **Stop:** discovery only — no port scanning of out-of-scope hosts.
 

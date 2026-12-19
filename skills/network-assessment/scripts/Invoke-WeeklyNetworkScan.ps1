@@ -90,8 +90,9 @@ $prev = Get-ChildItem $Root -Directory | Where-Object { $_.Name -match '^\d{4}-\
         Sort-Object Name | Select-Object -Last 1
 $hostDelta = "n/a (no prior run)"
 if($prev -and (Test-Path "$($prev.FullName)\inventory.csv")){
-  $bMac = (Import-Csv "$($prev.FullName)\inventory.csv").MAC.ForEach({$_.ToUpper()})
-  $cMac = (Import-Csv "$out\inventory.csv").MAC.ForEach({$_.ToUpper()})
+  # By MAC, or by address for a host with none (Get-InventoryHostKey).
+  $bMac = @(Import-Csv "$($prev.FullName)\inventory.csv" | ForEach-Object { Get-InventoryHostKey $_ })
+  $cMac = @(Import-Csv "$out\inventory.csv" | ForEach-Object { Get-InventoryHostKey $_ })
   $added = @($cMac | Where-Object { $bMac -notcontains $_ }).Count
   $removed = @($bMac | Where-Object { $cMac -notcontains $_ }).Count
   $hostDelta = "+$added / -$removed vs $($prev.Name)"

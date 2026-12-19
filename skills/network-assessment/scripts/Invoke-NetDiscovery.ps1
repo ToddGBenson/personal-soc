@@ -14,6 +14,7 @@ param(
   [string]$NmapPath = "C:\Program Files (x86)\Nmap\nmap.exe"
 )
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot 'NetAssess.Verdicts.ps1')
 New-Item -ItemType Directory -Force -Path $OutDir, "$OutDir\raw" | Out-Null
 function Log($msg){ Add-Content "$OutDir\scan-log.md" ("{0}  {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm'), $msg) }
 
@@ -66,14 +67,14 @@ if ($bits -lt 22) {
 }
 
 # --- ARP / neighbor table, LAN interface only ---
-# Entries confirmed by this run only: Reachable/Delay/Probe. Stale and
-# Permanent are left out - Stale is a host that did not answer the sweep just
-# now, and Permanent is the subnet broadcast (FF-FF-FF-FF-FF-FF), which was
-# being counted as a host.
+# Read in every state; Get-DiscoveryInventory decides what counts. A row is a
+# neighbour this run confirmed (Reachable/Delay/Probe) or a host nmap saw
+# answer. A Stale entry nmap did not see is a host that did not answer the
+# sweep just now, and stays out. The broadcast and multicast MACs are dropped
+# here: FF-FF-FF-FF-FF-FF was being counted as a host.
 $ifIndex = (Get-NetIPAddress -IPAddress $LocalIp -ErrorAction SilentlyContinue).InterfaceIndex
 $nbr = Get-NetNeighbor -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-  Where-Object { $_.State -in 'Reachable','Delay','Probe' -and
-                 (ConvertTo-IpNumber $_.IPAddress) -ge $base -and (ConvertTo-IpNumber $_.IPAddress) -lt ($base + $size) -and
+  Where-Object { (ConvertTo-IpNumber $_.IPAddress) -ge $base -and (ConvertTo-IpNumber $_.IPAddress) -lt ($base + $size) -and
                  (-not $ifIndex -or $_.InterfaceIndex -eq $ifIndex) -and
                  $_.LinkLayerAddress -notmatch '^(FF-FF-FF-FF-FF-FF|00-00-00-00-00-00|01-00-5E)' }
 
@@ -103,17 +104,27 @@ function Get-Vendor($mac){
   if($line){ (($line.Line -replace "^\S+\s+","")) + $rand } else { "unknown$rand" }
 }
 
-# --- build inventory ---
-$rows = foreach($n in $nbr){
-  [PSCustomObject]@{
-    IP     = $n.IPAddress
-    MAC    = $n.LinkLayerAddress
-    Vendor = Get-Vendor $n.LinkLayerAddress
-    State  = $n.State
-    SSDP   = if($ssdpHosts[$n.IPAddress]){"yes"}else{""}
-  }
+# --- build inventory: confirmed neighbours + hosts nmap saw answer ---
+# The neighbour table alone lost any host whose entry had aged out by the time
+# it was read, and every host on a routed segment (no neighbour entry is ever
+# made for a host behind a router, so those zones always wrote 0 hosts).
+$nmapUp = @()
+if (Test-Path "$OutDir\raw\discovery.txt") {
+  $nmapUp = @(Get-NmapUpHost -NmapText (Get-Content "$OutDir\raw\discovery.txt" -Raw))
 }
-$rows = $rows | Sort-Object { [int]($_.IP -split '\.')[3] }
+$found = @(Get-DiscoveryInventory -NmapUp $nmapUp -Neighbor @($nbr) -ExcludeIp $LocalIp)
+Log ("inventory: {0} hosts ({1} by ARP, {2} by nmap alone)" -f $found.Count,
+     @($found | Where-Object { $_.Source -ne 'nmap' }).Count, @($found | Where-Object { $_.Source -eq 'nmap' }).Count)
+$rows = @(foreach($h in $found){
+  [PSCustomObject]@{
+    IP     = $h.IP
+    MAC    = $h.MAC
+    Vendor = Get-Vendor $h.MAC
+    State  = $h.State
+    SSDP   = if($ssdpHosts[$h.IP]){"yes"}else{""}
+    Source = $h.Source
+  }
+})
 $rows | Export-Csv "$OutDir\inventory.csv" -NoTypeInformation
 $rows | Format-Table -AutoSize
 Write-Host "`nInventory: $($rows.Count) hosts -> $OutDir\inventory.csv" -ForegroundColor Green

@@ -98,8 +98,11 @@ if(-not $chg){ "  (none)" }
 # --- HOST DIFF (inventory.csv) ---
 $bInv = Join-Path $Baseline 'inventory.csv'; $cInv = Join-Path $Current 'inventory.csv'
 if((Test-Path $bInv) -and (Test-Path $cInv)){
-  $bMac = (Import-Csv $bInv).MAC | ForEach-Object { $_.ToUpper() }
-  $cMac = (Import-Csv $cInv).MAC | ForEach-Object { $_.ToUpper() }
+  # By MAC, or by address for a host with none: a host on a routed segment
+  # has no MAC in the inventory, and blank MACs all compared equal.
+  $key = { if($_.MAC){ ([string]$_.MAC).ToUpper() } else { "ip:$($_.IP)" } }
+  $bMac = @(Import-Csv $bInv | ForEach-Object $key)
+  $cMac = @(Import-Csv $cInv | ForEach-Object $key)
   Write-Host "`n-- Host changes --" -ForegroundColor Magenta
   $added = $cMac | Where-Object { $bMac -notcontains $_ }
   $removed = $bMac | Where-Object { $cMac -notcontains $_ }
